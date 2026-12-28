@@ -1,0 +1,63 @@
+# 放在「独立镜像仓库」里（推荐）：新建一个空仓库如 Freefall-Engine，把本文件放 .github/workflows/mirror.yml
+# 作用：每天检查上游 walidboulanouar/freefall 有没有新版本，有就把 Windows 安装包 + SHA256SUMS
+#       下载并挂到本仓库的 Release 上。本仓库不存源码，只当引擎仓库用，同步永远不会和上游冲突。
+#
+# 启用：仓库创建后 Actions 自动可用，无需额外点确认。
+
+name: 镜像上游引擎安装包
+
+on:
+  schedule:
+    - cron: "0 2 * * *"     # 每天 UTC 02:00 = 北京时间 10:00
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  UPSTREAM: walidboulanouar/freefall
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检查上游新版本并镜像资产
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          repo="${GITHUB_REPOSITORY}"
+          latest=$(gh api "repos/${UPSTREAM}/releases/latest")
+          tag=$(echo "$latest" | jq -r .tag_name)
+          echo "上游最新版本：$tag"
+
+          if gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
+            have=$(gh release view "$tag" --repo "$repo" --json assets --jq '.assets[].name' | tr '\n' ' ')
+            echo "本仓库已有 $tag，现有资产：$have"
+          else
+            echo "创建 release $tag"
+            gh release create "$tag" --repo "$repo" \
+              --title "Freefall 引擎 $tag" \
+              --notes "本仓库是 walidboulanouar/freefall 引擎安装包的自动镜像，供 Freefall 控制台下载引擎用。来源：https://github.com/${UPSTREAM}/releases/tag/${tag}" \
+              >/dev/null
+            have=""
+          fi
+
+          tmp=$(mktemp -d)
+          echo "$latest" | jq -r '.assets[].name' | while read -r name; do
+            case "$name" in
+              *windows*x64*.msi|*SHA256SUMS*) ;;
+              *) echo "跳过 $name"; continue ;;
+            esac
+            if echo " $have " | grep -q " $name "; then
+              echo "已存在 $name，跳过"
+              continue
+            fi
+            echo "下载 $name"
+            gh release download "$tag" --repo "$UPSTREAM" --pattern "$name" --dir "$tmp"
+            echo "上传 $name"
+            gh release upload "$tag" "$tmp/$name" --repo "$repo" --clobber
+          done
+
+          gh release edit "$tag" --repo "$repo" --latest >/dev/null
+          echo "完成：${tag} 已镜像"
