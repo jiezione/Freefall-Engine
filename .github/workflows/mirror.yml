@@ -1,8 +1,7 @@
-# 放在「独立镜像仓库」里（推荐）：新建一个空仓库如 Freefall-Engine，把本文件放 .github/workflows/mirror.yml
+# 放在「独立镜像仓库」里：.github/workflows/mirror.yml
 # 作用：每天检查上游 walidboulanouar/freefall 有没有新版本，有就把 Windows 安装包 + SHA256SUMS
-#       下载并挂到本仓库的 Release 上。本仓库不存源码，只当引擎仓库用，同步永远不会和上游冲突。
-#
-# 启用：仓库创建后 Actions 自动可用，无需额外点确认。
+#       下载并挂到本仓库的 Release 上；同时生成 latest.json 供客户端读取（避开 api.github.com）。
+# 本仓库不存源码，只当引擎仓库用，同步永远不会和上游冲突。
 
 name: 镜像上游引擎安装包
 
@@ -21,6 +20,8 @@ jobs:
   mirror:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+
       - name: 检查上游新版本并镜像资产
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -61,3 +62,43 @@ jobs:
 
           gh release edit "$tag" --repo "$repo" --latest >/dev/null
           echo "完成：${tag} 已镜像"
+
+      - name: 生成 latest.json（客户端读这个，不碰 api.github.com）
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          repo="${GITHUB_REPOSITORY}"
+          tag=$(gh api "repos/${UPSTREAM}/releases/latest" --jq .tag_name)
+          msi=$(gh release view "$tag" --repo "$repo" --json assets \
+                --jq '[.assets[] | select(.name | test("windows-x64.*\\.msi$"))] | first | .name' | tr -d '\r')
+          size=$(gh release view "$tag" --repo "$repo" --json assets \
+                 --jq '[.assets[] | select(.name | test("windows-x64.*\\.msi$"))] | first | .size' | tr -d '\r')
+          if [ -z "$msi" ] || [ "$msi" = "null" ]; then
+            echo "::error::本仓库 Release $tag 里找不到 Windows 安装包"
+            exit 1
+          fi
+          tmp=$(mktemp -d)
+          gh release download "$tag" --repo "$repo" --pattern SHA256SUMS --dir "$tmp"
+          sha=$(grep -F "$msi" "$tmp/SHA256SUMS" | awk '{print $1}' | head -n1 | tr 'A-Z' 'a-z')
+          url="https://github.com/${repo}/releases/download/${tag}/${msi}"
+          page="https://github.com/${repo}/releases/tag/${tag}"
+          jq -n \
+            --arg tag "$tag" --arg msi "$msi" --argjson size "${size:-0}" \
+            --arg sha "$sha" --arg url "$url" --arg page "$page" \
+            --arg checked "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            '{tag:$tag, msi:$msi, size:$size, sha256:$sha, url:$url, page:$page, checked_at:$checked}' \
+            > latest.json
+          echo "latest.json:"
+          cat latest.json
+
+          git config user.name  "freefall-sync-bot"
+          git config user.email "freefall-sync-bot@users.noreply.github.com"
+          git add latest.json
+          if git diff --cached --quiet; then
+            echo "latest.json 无变化，不提交"
+          else
+            git commit -q -m "更新引擎信息 ${tag}"
+            git push
+            echo "latest.json 已提交"
+          fi
