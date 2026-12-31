@@ -1,9 +1,9 @@
 {
-  "tag": "v0.5.0",
+  "tag": "v0.6.0",
   "msi": "Freefall-windows-x64.msi",
-  "size": 32477276,
-  "sha256": "4a58dce36463dfa870e7c4041d2a9d3a8d381549c45fede7273ce8e7273da29d",
-  "url": "https://github.com/jiezione/Freefall-Engine/releases/download/v0.5.0/Freefall-windows-x64.msi",
-  "page": "https://github.com/jiezione/Freefall-Engine/releases/tag/v0.5.0",
-  "checked_at": "2026-12-30T08:49:15Z"
+  "size": 32535026,
+  "sha256": "6795e48baee6554bd25886a5c4e91b0bb867da5b51d295b5095bde0b54660b4a",
+  "url": "https://github.com/jiezione/Freefall-Engine/releases/download/v0.6.0/Freefall-windows-x64.msi",
+  "page": "https://github.com/jiezione/Freefall-Engine/releases/tag/v0.6.0",
+  "checked_at": "2026-12-31T08:47:56Z"
 }
